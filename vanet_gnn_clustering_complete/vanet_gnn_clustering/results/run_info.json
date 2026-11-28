@@ -1,0 +1,10 @@
+{
+  "data": "data/mobility_synthetic.tcl",
+  "trace": "150 vehicles, t=0..960s (dt=1.0s), vehicles on road per step: min=145 mean=150 max=150",
+  "n_windows": 29,
+  "n_train_windows": 14,
+  "K": 6,
+  "seed": 42,
+  "runs": 1,
+  "runtime_s": 17.0
+}

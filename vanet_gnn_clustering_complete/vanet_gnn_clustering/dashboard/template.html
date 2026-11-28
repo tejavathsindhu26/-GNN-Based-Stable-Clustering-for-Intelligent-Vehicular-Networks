@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VANET GNN Cluster Dashboard</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<style>
+  :root { --bg:#0f1720; --panel:#17212b; --line:#2a3846; --text:#e6edf3; --mute:#8fa1b3; --acc:#4cc9f0; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif; }
+  #app { display:flex; height:100%; }
+  #mapwrap { flex:1; position:relative; min-width:0; }
+  #map { position:absolute; inset:0; background:#0b1117; }
+  #side { width:390px; max-width:44vw; overflow:auto; background:var(--panel); border-left:1px solid var(--line); padding:12px 14px 24px; }
+  h1 { font-size:16px; margin:0 0 2px; } .sub { color:var(--mute); font-size:12px; margin-bottom:6px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:16px 0 6px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  button, select, input { font:inherit; color:var(--text); background:#223142; border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
+  button { cursor:pointer; } button:hover { border-color:var(--acc); }
+  button.on, button.primary { background:var(--acc); color:#06222c; border-color:var(--acc); font-weight:600; }
+  button:disabled { opacity:.5; cursor:wait; }
+  input[type=range] { width:100%; padding:0; accent-color:var(--acc); }
+  input[type=number], input[type=text] { width:84px; }
+  label { color:var(--mute); font-size:13px; cursor:pointer; user-select:none; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { border-radius:16px; padding:4px 11px; border:1px solid var(--line); background:#1d2a38; cursor:pointer; font-size:13px; }
+  .chip.sel { color:#06141a; font-weight:700; background:var(--acc); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { color:var(--mute); font-weight:500; text-align:right; padding:3px 4px; } th:first-child { text-align:left; }
+  td { text-align:right; padding:4px; border-top:1px solid var(--line); } td:first-child { text-align:left; font-weight:600; }
+  tr.row-m { cursor:pointer; } tr.row-m:hover td { background:#1d2a38; } tr.row-m.sel td { background:#20364a; }
+  td.best { color:#7ee787; font-weight:700; }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .card { background:#1d2a38; border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  .card b { display:block; font-size:20px; } .card span { color:var(--mute); font-size:11.5px; }
+  canvas#chart { width:100%; height:110px; background:#121b24; border:1px solid var(--line); border-radius:6px; }
+  .note { font-size:12px; color:var(--mute); } .note b { color:var(--text); }
+  .sl { display:grid; grid-template-columns:118px 1fr 74px; gap:8px; align-items:center; margin:6px 0; }
+  .sl label { cursor:default; } .sl input[type=number] { width:74px; }
+  #livebox { background:#121b24; border:1px solid var(--line); border-radius:10px; padding:8px 10px 10px; margin-top:8px; }
+  #status { margin-top:8px; font-size:12.5px; color:#ffd479; min-height:18px; }
+  #banner { position:absolute; left:10px; bottom:10px; z-index:900; background:rgba(15,23,32,.88); border:1px solid var(--line);
+            border-radius:8px; padding:6px 10px; font-size:12px; max-width:min(560px,70%); color:var(--text); }
+  #nomap { display:none; position:absolute; inset:0; z-index:1200; background:#0f1720; padding:40px; color:var(--text); }
+  @media (max-width: 800px) { #app { flex-direction:column; } #side { width:100%; max-width:none; height:50%; border-left:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="banner">Loading road&hellip;</div>
+    <div id="nomap"><h2>Map library could not load</h2><p>This page needs an internet connection (Leaflet, map tiles, road geometry). Connect and reload.</p></div>
+  </div>
+  <aside id="side">
+    <h1>VANET cluster-stability dashboard</h1>
+    <div class="sub" id="srcline"></div>
+
+    <h2>1. Traffic source</h2>
+    <div class="chips"><div class="chip sel" id="src_proj">Project run (Python results)</div><div class="chip" id="src_live">Custom simulation</div></div>
+    <div id="livebox" style="display:none">
+      <div class="sl"><label>Vehicles</label><input type="range" id="r_n" min="20" max="400" step="1" value="150"><input type="number" id="n_n" min="20" max="400" value="150"></div>
+      <div class="sl"><label>Vehicle speed (km/h)</label><input type="range" id="r_v" min="20" max="160" step="1" value="104"><input type="number" id="n_v" min="20" max="160" value="104"></div>
+      <div class="sl"><label>Speed spread &plusmn; km/h</label><input type="range" id="r_s" min="0" max="40" step="1" value="14"><input type="number" id="n_s" min="0" max="40" value="14"></div>
+      <div class="sl"><label>Lanes</label><input type="range" id="r_l" min="1" max="5" step="1" value="3"><input type="number" id="n_l" min="1" max="5" value="3"></div>
+      <div class="sl"><label>Clusters (K)</label><input type="range" id="r_k" min="2" max="12" step="1" value="6"><input type="number" id="n_k" min="2" max="12" value="6"></div>
+      <div class="sl"><label>Comm. range (m)</label><input type="range" id="r_r" min="50" max="500" step="10" value="200"><input type="number" id="n_r" min="50" max="500" value="200"></div>
+      <div class="row" style="margin-top:6px">
+        <label>Duration <select id="dur"><option value="300">300 s</option><option value="420" selected>420 s</option><option value="600">600 s</option><option value="900">900 s</option></select></label>
+        <label>Seed <input type="number" id="seed" value="1" style="width:64px"></label>
+        <button class="primary" id="run" style="margin-left:auto">&#9654; Run simulation</button>
+      </div>
+      <div id="status"></div>
+      <div class="note" style="margin-top:6px">Vehicles are spread with the paper&rsquo;s density (about 30&nbsp;m apart), so any number works.
+        <b>Speed</b> is the average desired speed of the drivers; <b>spread</b> makes some drivers faster/slower, which is what makes clusters drift.
+        The GNN uses weights trained in Python on the 150-vehicle trace and applied without retraining; numbers can differ from the Python run.</div>
+    </div>
+
+    <h2>2. Playback</h2>
+    <div class="row">
+      <button id="play" class="on">&#10074;&#10074; Pause</button>
+      <button id="restart">&#8635;</button>
+      <label>Playback speed <select id="speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option></select>&times;</label>
+      <span id="clock" class="note" style="margin-left:auto"></span>
+    </div>
+    <input type="range" id="slider" min="0" max="100" value="0" style="margin-top:8px">
+
+    <h2>3. Clustering method</h2>
+    <div class="chips" id="chips"></div>
+    <div class="note" style="margin-top:6px" id="mdesc"></div>
+
+    <h2>Live</h2>
+    <div class="cards">
+      <div class="card"><b id="c_win">-</b><span>time window</span></div>
+      <div class="card"><b id="c_veh">-</b><span>vehicles</span></div>
+      <div class="card"><b id="c_cl">-</b><span>clusters</span></div>
+      <div class="card"><b id="c_conn">-</b><span>clusters connected now</span></div>
+      <div class="card"><b id="c_sw">-</b><span>vehicles that switched cluster at last window</span></div>
+      <div class="card"><b id="c_ch">-</b><span>cluster heads (H on map)</span></div>
+      <div class="card"><b id="c_chsw">-</b><span>cluster heads changed at last window</span></div>
+      <div class="card"><b id="c_spd">-</b><span>mean speed (km/h)</span></div>
+    </div>
+    <h2>Vehicles leaving their cluster per window (%)</h2>
+    <canvas id="chart" width="700" height="220"></canvas>
+
+    <h2>Cluster-head selection (selected method)</h2>
+    <table id="chtbl"></table>
+    <div class="note" style="margin-top:6px">Proposed = best score (link persistence, reach, centrality, similar speed) with hysteresis. Change % = how often a cluster gets a new head; Tenure = seconds a vehicle stays head; Coverage = members one hop from the head; Reach = members connected to the head over any path inside the cluster (delivery-ratio proxy).</div>
+
+    <h2>Results (whole run, click a row)</h2>
+    <table id="tbl"></table>
+    <div class="note" style="margin-top:6px">Stability = 1 &minus; share of vehicles that leave their tracked cluster between windows. T_conn = seconds a cluster is one connected graph. Green = best.</div>
+
+    <h2>Display</h2>
+    <div class="row">
+      <label><input type="checkbox" id="o_follow" checked> follow traffic</label>
+      <label><input type="checkbox" id="o_hull" checked> cluster areas</label>
+      <label><input type="checkbox" id="o_links"> links</label>
+      <label><input type="checkbox" id="o_ring" checked> mark switches</label>
+      <label><input type="checkbox" id="o_ch" checked> cluster heads</label>
+    </div>
+    <div class="row" style="margin-top:8px"><label>Base map
+      <select id="base"><option value="osm">Streets</option><option value="dark">Dark</option><option value="sat">Satellite</option></select></label></div>
+
+    <h2>Road placement</h2>
+    <div class="row"><label>Mode <select id="pmode"><option value="route">Along real road (snapped)</option><option value="direct">Direct (local metres at origin)</option></select></label></div>
+    <div class="row" style="margin-top:6px"><label>Start lat/lon</label><input type="text" id="s_lat" value="37.7516"><input type="text" id="s_lon" value="-122.2005"></div>
+    <div class="row" style="margin-top:6px"><label>End&nbsp; lat/lon</label><input type="text" id="e_lat" value="37.4144"><input type="text" id="e_lon" value="-121.8996"></div>
+    <div class="row" style="margin-top:6px"><button id="apply">Apply &amp; reload road</button></div>
+    <div class="note" style="margin-top:6px" id="rstat"></div>
+    <div class="note" style="margin-top:10px"><b>Please note:</b> car movement comes from the project trace
+      (<span id="srcname"></span>) or from the simulator above; it is placed on the map, it is not live GPS. In &ldquo;along road&rdquo; mode the cars follow a road
+      route looked up online between the two points (default: Oakland Coliseum &rarr; Milpitas, roughly I-880). Change the points if it is the wrong road.</div>
+  </aside>
+</div>
+
+<script>
+const DATA = __DATA__;
+</script>
+<script>
+(function () {
+"use strict";
+if (typeof L === "undefined") { document.getElementById("nomap").style.display = "block"; return; }
+
+const ORIG = DATA, METHODS = ORIG.meta.methods, MODELS = ORIG.models;
+const MCOL = {KMEANS:"#ff7b7b", SPECTRAL:"#4fd1c5", GAE:"#63b3ed", GNN:"#f6ad55", "GNN-T":"#b794f4"};
+const MDESC = {
+  KMEANS: "k-means on raw vehicle features (position, speed, acceleration, lane).",
+  SPECTRAL: "Spectral clustering on the proximity graph.",
+  GAE: "Graph auto-encoder embeddings + k-means.",
+  GNN: "GraphSAGE embeddings + multi-restart k-means (paper method).",
+  "GNN-T": "GraphSAGE embeddings + k-means warm-started from the previous window (extension)."
+};
+const PAL = ["#e6194b","#3cb44b","#4c8dff","#f58231","#b45cf0","#2ad4d4","#f032e6","#bcf60c","#ffd23f","#00a896",
+             "#ff9fb2","#c58b4a","#8ecae6","#fb5607","#80ed99","#cdb4db"];
+const $ = id => document.getElementById(id);
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+// ======================================================================================
+//  Data holder (replaced when a custom simulation finishes)
+// ======================================================================================
+let D, M, nF, nV, dt, t0, T_END, R, winOf, assignCache = {}, switchCache = {};
+let PX, PY, LAT, LON, BRG, SPD, PRES, lastBrg, nPres = 0, yMid = 0, x0d = 0, y0d = 0;
+let T = 0, playing = true, method = "GNN-T", follow = true, showHull = true, showLinks = false, showRing = true, showCH = true, dirty = true, lastTs = null;
+let route = null, placement = "route", xMin = 0, scale = 1, spanM = 0;
+let chartDirty = true, chartWin = -1;
+
+function setData(d) {
+  D = d; M = d.meta; nF = D.X.length; nV = D.X[0].length; dt = M.dt; t0 = M.t0; R = M.range; T_END = t0 + (nF - 1) * dt;
+  winOf = new Int16Array(nF);
+  for (let f = 0; f < nF; f++) { const t = t0 + f * dt; let w = D.windows.length - 1;
+    for (let k = 0; k < D.windows.length; k++) if (t >= D.windows[k].lo && t < D.windows[k].hi) { w = k; break; }
+    winOf[f] = w; }
+  assignCache = {}; switchCache = {};
+  PX = new Float64Array(nV); PY = new Float64Array(nV); LAT = new Float64Array(nV); LON = new Float64Array(nV);
+  BRG = new Float64Array(nV); SPD = new Float64Array(nV); PRES = new Uint8Array(nV); lastBrg = new Float64Array(nV);
+  let s = 0, n = 0, sx = 0, sy = 0;
+  for (let i = 0; i < nV; i++) { const y = D.Y[0][i], x = D.X[0][i]; if (y !== null) { s += y; sx += x; sy += y; n++; } }
+  yMid = n ? s / n : 0; x0d = n ? sx / n : 0; y0d = yMid;
+  T = t0; fitTrace(); buildTable(); chartDirty = true; chartWin = -1; dirty = true;
+  $("srcline").textContent = M.source + " - " + nV + " vehicles, " + D.windows.length + " windows, K=" + M.K + ", range " + R + " m";
+  $("srcname").textContent = M.source;
+  selectMethod(method);
+}
+function getAssign(m, w) {
+  const key = m + "|" + w; if (assignCache[key]) return assignCache[key];
+  const a = new Int16Array(nV).fill(-1), W = D.windows[w], ch = W.chain[m];
+  for (let k = 0; k < W.veh.length; k++) a[W.veh[k]] = ch[k];
+  return (assignCache[key] = a);
+}
+function getSwitched(m, w) {
+  const key = m + "|" + w; if (switchCache[key]) return switchCache[key];
+  const s = new Uint8Array(nV);
+  if (w > 0) { const a = getAssign(m, w), p = getAssign(m, w - 1);
+    for (let i = 0; i < nV; i++) if (a[i] >= 0 && p[i] >= 0 && a[i] !== p[i]) s[i] = 1; }
+  return (switchCache[key] = s);
+}
+function switchStats(m, w) {
+  if (w === 0) return { n: 0, c: 0 };
+  const a = getAssign(m, w), p = getAssign(m, w - 1); let c = 0, n = 0;
+  for (let i = 0; i < nV; i++) if (a[i] >= 0 && p[i] >= 0) { n++; if (a[i] !== p[i]) c++; }
+  return { n, c };
+}
+
+// ======================================================================================
+//  Map
+// ======================================================================================
+const map = L.map("map", { zoomControl: true, zoomSnap: 0.5 }).setView([37.7516, -122.2005], 14);
+const bases = {
+  osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }),
+  dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap &copy; CARTO" }),
+  sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles &copy; Esri" })
+};
+let curBase = bases.osm.addTo(map);
+$("base").onchange = e => { map.removeLayer(curBase); curBase = bases[e.target.value].addTo(map); dirty = true; };
+const cv = document.createElement("canvas");
+cv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:500;";
+map.getContainer().appendChild(cv);
+const ctx = cv.getContext("2d");
+function resizeCanvas() {
+  const c = map.getContainer(), dpr = window.devicePixelRatio || 1;
+  cv.width = c.clientWidth * dpr; cv.height = c.clientHeight * dpr;
+  cv.style.width = c.clientWidth + "px"; cv.style.height = c.clientHeight + "px"; dirty = true;
+}
+map.on("resize", resizeCanvas); map.on("move zoom", () => { dirty = true; });
+map.on("dragstart", () => { if (follow) { follow = false; $("o_follow").checked = false; } });
+resizeCanvas();
+
+// ---- geometry ----
+function hav(a, b) {
+  const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r);
+  const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r);
+  return Math.atan2(y, x);
+}
+function buildRoute(pts) {
+  const cum = [0], brg = [];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + hav(pts[i - 1], pts[i]));
+  for (let i = 0; i < pts.length - 1; i++) brg.push(bearing(pts[i], pts[i + 1]));
+  brg.push(brg.length ? brg[brg.length - 1] : 0);
+  route = { pts, cum, brg, len: cum[cum.length - 1] };
+  fitTrace();
+}
+function fitTrace() { // scale the trace length onto the route if it is longer
+  if (!route || !D) return;
+  let mx = -Infinity; xMin = Infinity;
+  for (let f = 0; f < nF; f++) { const r = D.X[f]; for (let i = 0; i < nV; i++) { const v = r[i]; if (v !== null) { if (v > mx) mx = v; if (f === 0 && v < xMin) xMin = v; } } }
+  spanM = mx - xMin; const avail = route.len * 0.97 - 400;
+  scale = spanM > avail ? avail / spanM : 1; dirty = true; describeRoute();
+}
+function alongRoute(d) {
+  const cum = route.cum; d = Math.max(0, Math.min(route.len, d)); let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= d) lo = mid; else hi = mid; }
+  const seg = cum[hi] - cum[lo] || 1, f = (d - cum[lo]) / seg, a = route.pts[lo], b = route.pts[hi];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, route.brg[lo]];
+}
+let routeHow = "";
+function describeRoute() {
+  if (!route) return;
+  $("rstat").textContent = "Road: " + routeHow + ", " + (route.len / 1000).toFixed(1) + " km. Trace length " + (spanM / 1000).toFixed(1) + " km" +
+    (scale < 1 ? " (compressed by " + scale.toFixed(2) + " to fit)" : "") + ".";
+}
+function computePositions() {
+  let f = Math.floor((T - t0) / dt); f = Math.max(0, Math.min(nF - 2, f));
+  const a = Math.max(0, Math.min(1, (T - t0) / dt - f)), r0 = D.X[f], r1 = D.X[f + 1], q0 = D.Y[f], q1 = D.Y[f + 1];
+  const o = [+$("s_lat").value, +$("s_lon").value]; nPres = 0;
+  for (let i = 0; i < nV; i++) {
+    const xa = r0[i], xb = r1[i];
+    if (xa === null && xb === null) { PRES[i] = 0; continue; }
+    PRES[i] = 1; nPres++;
+    const x = xa === null ? xb : xb === null ? xa : xa + (xb - xa) * a;
+    const y = q0[i] === null ? q1[i] : q1[i] === null ? q0[i] : q0[i] + (q1[i] - q0[i]) * a;
+    PX[i] = x; PY[i] = y;
+    const vx = (xa !== null && xb !== null) ? (xb - xa) / dt : 0, vy = (q0[i] !== null && q1[i] !== null) ? (q1[i] - q0[i]) / dt : 0;
+    SPD[i] = Math.hypot(vx, vy);
+    if (placement === "route" && route) {
+      const p = alongRoute(200 + (x - xMin) * scale), l = Math.max(-12, Math.min(12, y - yMid));
+      const th = p[2] + Math.PI / 2, dN = l * Math.cos(th), dE = l * Math.sin(th);
+      LAT[i] = p[0] + dN / 111320; LON[i] = p[1] + dE / (111320 * Math.cos(p[0] * Math.PI / 180)); BRG[i] = p[2];
+    } else {
+      LAT[i] = o[0] + (y - y0d) / 111320; LON[i] = o[1] + (x - x0d) / (111320 * Math.cos(o[0] * Math.PI / 180));
+      if (SPD[i] > 0.5) lastBrg[i] = Math.atan2(vx, vy);
+      BRG[i] = lastBrg[i];
+    }
+  }
+}
+
+// ======================================================================================
+//  Live stats + drawing
+// ======================================================================================
+let edges = [], stats = { clusters: 0, connected: 0, vehicles: 0, speed: 0 };
+function computeStats(assign) {
+  edges = []; const R2 = R * R, members = {}, idx = []; let sp = 0;
+  for (let i = 0; i < nV; i++) if (PRES[i]) { idx.push(i); sp += SPD[i]; if (assign[i] >= 0) (members[assign[i]] = members[assign[i]] || []).push(i); }
+  for (let a = 0; a < idx.length; a++) { const i = idx[a]; if (assign[i] < 0) continue;
+    for (let b = a + 1; b < idx.length; b++) { const j = idx[b]; if (assign[j] !== assign[i]) continue;
+      const dx = PX[i] - PX[j], dy = PY[i] - PY[j]; if (dx * dx + dy * dy <= R2) edges.push(i, j); } }
+  const par = new Int32Array(nV); for (let i = 0; i < nV; i++) par[i] = i;
+  const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  for (let e = 0; e < edges.length; e += 2) { const a = find(edges[e]), b = find(edges[e + 1]); if (a !== b) par[a] = b; }
+  let nC = 0, conn = 0;
+  for (const c in members) { const m = members[c]; if (m.length < 3) continue; nC++;
+    const r0 = find(m[0]); let ok = true; for (let k = 1; k < m.length; k++) if (find(m[k]) !== r0) { ok = false; break; } if (ok) conn++; }
+  stats = { clusters: nC, connected: conn, vehicles: idx.length, speed: idx.length ? 3.6 * sp / idx.length : 0 };
+}
+function hull(pts) {
+  if (pts.length < 3) return pts;
+  pts = pts.slice().sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  lo.pop(); up.pop(); return lo.concat(up);
+}
+const colOf = c => (c < 0 ? "#9aa5b1" : PAL[c % PAL.length]);
+function draw() {
+  const dpr = window.devicePixelRatio || 1, W = cv.width / dpr, H = cv.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const f = Math.max(0, Math.min(nF - 1, Math.floor((T - t0) / dt))), w = winOf[f];
+  const assign = getAssign(method, w), sw = getSwitched(method, w);
+  const sx = new Float64Array(nV), sy = new Float64Array(nV); let lat0 = 0;
+  for (let i = 0; i < nV; i++) if (PRES[i]) { const p = map.latLngToContainerPoint([LAT[i], LON[i]]); sx[i] = p.x; sy[i] = p.y; lat0 = LAT[i]; }
+  const mpp = 156543.03392 * Math.cos(lat0 * Math.PI / 180) / Math.pow(2, map.getZoom()), pxm = 1 / mpp;
+  if (showHull) {
+    const g = {}; for (let i = 0; i < nV; i++) if (PRES[i] && assign[i] >= 0) (g[assign[i]] = g[assign[i]] || []).push([sx[i], sy[i]]);
+    ctx.lineJoin = "round";
+    for (const c in g) { if (g[c].length < 3) continue; const h = hull(g[c]); ctx.beginPath();
+      h.forEach((p, k) => k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+      const col = colOf(+c); ctx.globalAlpha = .16; ctx.fillStyle = col; ctx.fill();
+      ctx.globalAlpha = .28; ctx.strokeStyle = col; ctx.lineWidth = 22; ctx.stroke(); ctx.globalAlpha = 1; }
+  }
+  if (showLinks) { ctx.lineWidth = 1.4; ctx.globalAlpha = .7;
+    for (let e = 0; e < edges.length; e += 2) { const i = edges[e], j = edges[e + 1]; ctx.strokeStyle = colOf(assign[i]);
+      ctx.beginPath(); ctx.moveTo(sx[i], sy[i]); ctx.lineTo(sx[j], sy[j]); ctx.stroke(); } ctx.globalAlpha = 1; }
+  const len = Math.max(8, 4.6 * pxm), wid = Math.max(4.5, 2.0 * pxm);
+  const sinceWin = T - D.windows[w].lo, ring = showRing && sinceWin < 5;
+  for (let i = 0; i < nV; i++) { if (!PRES[i]) continue;
+    ctx.save(); ctx.translate(sx[i], sy[i]); ctx.rotate(BRG[i] - Math.PI / 2);
+    ctx.fillStyle = colOf(assign[i]); ctx.strokeStyle = "rgba(8,12,18,.85)"; ctx.lineWidth = 1;
+    const r = Math.min(wid / 2, 3); ctx.beginPath();
+    ctx.moveTo(-len / 2 + r, -wid / 2); ctx.lineTo(len / 2 - r, -wid / 2); ctx.quadraticCurveTo(len / 2, -wid / 2, len / 2, -wid / 2 + r);
+    ctx.lineTo(len / 2, wid / 2 - r); ctx.quadraticCurveTo(len / 2, wid / 2, len / 2 - r, wid / 2);
+    ctx.lineTo(-len / 2 + r, wid / 2); ctx.quadraticCurveTo(-len / 2, wid / 2, -len / 2, wid / 2 - r);
+    ctx.lineTo(-len / 2, -wid / 2 + r); ctx.quadraticCurveTo(-len / 2, -wid / 2, -len / 2 + r, -wid / 2);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (len > 12) { ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.fillRect(len * 0.12, -wid / 2 + 1, len * 0.2, wid - 2); }
+    ctx.restore();
+    if (ring && sw[i]) { ctx.strokeStyle = "#fff"; ctx.globalAlpha = 1 - sinceWin / 5; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx[i], sy[i], 9 + 4 * sinceWin, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+  }
+  if (showCH) { const chm = (D.windows[w].ch || {})[method] || {};
+    for (const cid in chm) { const i = chm[cid]; if (!PRES[i]) continue;
+      ctx.beginPath(); ctx.arc(sx[i], sy[i], 12, 0, 7); ctx.fillStyle = "#ffd23f"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
+      ctx.fillStyle = "#111"; ctx.font = "bold 14px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("H", sx[i], sy[i] + 1); } }
+}
+
+// ======================================================================================
+//  Panel
+// ======================================================================================
+const chips = $("chips");
+METHODS.forEach(m => { const c = document.createElement("div"); c.className = "chip"; c.textContent = m; c.dataset.m = m;
+  c.onclick = () => selectMethod(m); chips.appendChild(c); });
+function buildTable() {
+  const cols = [["stability_score", "Stability", 3, 1], ["vehicles_leaving_pct_mean", "Leave %", 1, -1],
+                ["connectivity_duration_s", "T_conn s", 0, 1], ["avg_cluster_lifetime_s", "Life s", 0, 1], ["connected_ratio", "Conn.", 2, 1]];
+  const best = cols.map(([k, , , dir]) => { const v = METHODS.map(m => D.summary[m][k]); return dir > 0 ? Math.max(...v) : Math.min(...v); });
+  let h = "<tr><th>Method</th>" + cols.map(c => "<th>" + c[1] + "</th>").join("") + "</tr>";
+  METHODS.forEach(m => { h += '<tr class="row-m" data-m="' + m + '"><td style="color:' + MCOL[m] + '">' + m + "</td>" +
+    cols.map(([k, , d], ci) => { const v = D.summary[m][k]; return '<td class="' + (v === best[ci] ? "best" : "") + '">' + v.toFixed(d) + "</td>"; }).join("") + "</tr>"; });
+  $("tbl").innerHTML = h;
+  $("tbl").querySelectorAll("tr.row-m").forEach(r => r.onclick = () => selectMethod(r.dataset.m));
+}
+function buildChTable() {
+  const cm = (D.chmetrics || {})[method]; if (!cm) { $("chtbl").innerHTML = ""; return; }
+  const order = ["Random", "Lowest-ID", "Weighted", "Proposed"];
+  const cols = [["ch_change_rate_pct", "Change %", 1, -1], ["ch_tenure_s", "Tenure s", 0, 1], ["ch_coverage_pct", "Coverage %", 0, 1], ["ch_reach_pct", "Reach %", 0, 1]];
+  const best = cols.map(([k, , , dir]) => { const v = order.map(o => cm[o][k]); return dir > 0 ? Math.max(...v) : Math.min(...v); });
+  let h = "<tr><th>Strategy</th>" + cols.map(c => "<th>" + c[1] + "</th>").join("") + "</tr>";
+  order.forEach(o => { h += '<tr class="' + (o === "Proposed" ? "sel" : "") + '"><td' + (o === "Proposed" ? ' style="color:#ffd23f"' : "") + ">" + o + "</td>" +
+    cols.map(([k, , d], ci) => '<td class="' + (cm[o][k] === best[ci] ? "best" : "") + '">' + cm[o][k].toFixed(d) + "</td>").join("") + "</tr>"; });
+  $("chtbl").innerHTML = h;
+}
+function selectMethod(m) {
+  method = m;
+  chips.querySelectorAll(".chip").forEach(c => { const on = c.dataset.m === m; c.classList.toggle("sel", on); c.style.background = on ? MCOL[c.dataset.m] : ""; });
+  $("tbl").querySelectorAll("tr.row-m").forEach(r => r.classList.toggle("sel", r.dataset.m === m));
+  $("mdesc").textContent = MDESC[m] || ""; chartDirty = true; dirty = true; buildChTable();
+}
+function drawChart(w) {
+  const c = $("chart"), g = c.getContext("2d"), W = c.width, H = c.height, padL = 34, padB = 20, padT = 8;
+  g.clearRect(0, 0, W, H); const n = D.leave[METHODS[0]].length; let mx = 1;
+  METHODS.forEach(m => D.leave[m].forEach(v => { if (v > mx) mx = v; })); mx = Math.ceil(mx / 5) * 5;
+  g.strokeStyle = "#2a3846"; g.fillStyle = "#8fa1b3"; g.font = "20px system-ui"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) { const y = padT + (H - padT - padB) * (1 - k / 4); g.beginPath(); g.moveTo(padL, y); g.lineTo(W - 6, y); g.stroke(); g.fillText(Math.round(mx * k / 4), 2, y + 6); }
+  const X = i => padL + (W - padL - 8) * (n <= 1 ? 0 : i / (n - 1)), Yp = v => padT + (H - padT - padB) * (1 - v / mx);
+  METHODS.forEach(m => { g.beginPath(); D.leave[m].forEach((v, i) => i ? g.lineTo(X(i), Yp(v)) : g.moveTo(X(i), Yp(v)));
+    g.strokeStyle = MCOL[m]; g.globalAlpha = m === method ? 1 : .35; g.lineWidth = m === method ? 4 : 2; g.stroke(); });
+  g.globalAlpha = 1; const cx = X(Math.max(0, Math.min(n - 1, w - 1)));
+  g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, padT); g.lineTo(cx, H - padB); g.stroke();
+  g.fillStyle = "#8fa1b3"; g.fillText("window transition  (selected method = thick line)", padL, H - 3);
+}
+function updatePanel() {
+  const f = Math.max(0, Math.min(nF - 1, Math.floor((T - t0) / dt))), w = winOf[f];
+  $("c_win").textContent = (w + 1) + " / " + D.windows.length;
+  $("c_veh").textContent = stats.vehicles; $("c_cl").textContent = stats.clusters;
+  $("c_conn").textContent = stats.connected + " / " + stats.clusters;
+  const s = switchStats(method, w); $("c_sw").textContent = w === 0 ? "-" : s.c + " (" + (100 * s.c / Math.max(1, s.n)).toFixed(1) + "%)";
+  const chm = (D.windows[w].ch || {})[method] || {}, chp = w > 0 ? ((D.windows[w - 1].ch || {})[method] || {}) : {};
+  let chc = 0, chn = 0; for (const cid in chm) if (cid in chp) { chn++; if (chm[cid] !== chp[cid]) chc++; }
+  $("c_ch").textContent = Object.keys(chm).length; $("c_chsw").textContent = w === 0 ? "-" : chc + " of " + chn;
+  $("c_spd").textContent = stats.speed.toFixed(0); $("clock").textContent = "t = " + T.toFixed(0) + " s";
+  $("slider").value = (T - t0) / dt;
+  if (chartDirty || w !== chartWin) { drawChart(w); chartDirty = false; chartWin = w; }
+}
+
+// ======================================================================================
+//  Custom simulation: traffic (IDM) + windows + 5 clustering methods + tracking, all in JS
+// ======================================================================================
+function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function randn(r) { let u = 0; while (u === 0) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
+
+function simulate(p) {          // IDM car-following + lane changes; returns frames every 1 s
+  const r = mulberry(p.seed), n = p.n, nl = p.lanes, lw = 3.5, roadLen = n * 33.3;
+  const offs = [-1, -0.5, 0, 0.5, 1], v0 = new Float64Array(n), x = new Float64Array(n), v = new Float64Array(n);
+  const lane = new Int32Array(n), ylat = new Float64Array(n), lead = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    v0[i] = Math.max(5, p.vMean + offs[Math.floor(r() * 5)] * p.spread + randn(r) * 0.7);
+    x[i] = r() * roadLen; lane[i] = Math.floor(r() * nl); v[i] = v0[i] * (0.8 + 0.2 * r()); ylat[i] = lane[i] * lw;
+  }
+  const aMax = 1.5, b = 2.0, Th = 1.4, s0 = 2.5, Lc = 4.5, h = 0.5, steps = Math.round(p.duration / h);
+  const X = [], Y = [];
+  for (let s = 0; s <= steps; s++) {
+    if (s % 2 === 0) { X.push(Array.from(x, q => Math.round(q * 10) / 10)); Y.push(Array.from(ylat, q => Math.round(q * 10) / 10)); }
+    lead.fill(-1);
+    for (let l = 0; l < nl; l++) { const idx = []; for (let i = 0; i < n; i++) if (lane[i] === l) idx.push(i);
+      idx.sort((a, c) => x[a] - x[c]); for (let k = 0; k < idx.length - 1; k++) lead[idx[k]] = idx[k + 1]; }
+    const gap = new Float64Array(n), vl = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = lead[i]; gap[i] = j >= 0 ? Math.max(0.1, x[j] - x[i] - Lc) : 1e4; vl[i] = j >= 0 ? v[j] : v[i];
+      const sStar = s0 + Math.max(0, v[i] * Th + v[i] * (v[i] - vl[i]) / (2 * Math.sqrt(aMax * b)));
+      const acc = aMax * (1 - Math.pow(v[i] / v0[i], 4) - Math.pow(sStar / gap[i], 2));
+      v[i] = Math.max(0, v[i] + Math.max(-6, Math.min(aMax, acc)) * h);
+    }
+    for (let i = 0; i < n; i++) x[i] += v[i] * h;
+    if (nl > 1) for (let i = 0; i < n; i++) {
+      if (!(lead[i] >= 0 && gap[i] < 45 && vl[i] < v[i] - 0.5 && r() < 0.15 * h)) continue;
+      const cand = r() < 0.5 ? [lane[i] - 1, lane[i] + 1] : [lane[i] + 1, lane[i] - 1];
+      for (const tl of cand) { if (tl < 0 || tl >= nl) continue;
+        let ga = 1e4, gb = 1e4; for (let j = 0; j < n; j++) if (lane[j] === tl) { const d = x[j] - x[i]; if (d > 0 && d < ga) ga = d; else if (d <= 0 && -d < gb) gb = -d; }
+        if (ga > 35 && gb > 25) { lane[i] = tl; break; } }
+    }
+    for (let i = 0; i < n; i++) ylat[i] += Math.max(-h, Math.min(h, lane[i] * lw - ylat[i]));
+  }
+  return { X, Y };
+}
+
+function gradient(a, m, dtt) {   // numpy.gradient on a length-m series
+  const g = new Float64Array(m); g[0] = (a[1] - a[0]) / dtt; g[m - 1] = (a[m - 1] - a[m - 2]) / dtt;
+  for (let k = 1; k < m - 1; k++) g[k] = (a[k + 1] - a[k - 1]) / (2 * dtt); return g;
+}
+function makeWindow(sim, s, p) {  // frames s..s+60
+  const n = p.n, m = 61, F = new Float64Array(n * 7), lw = 3.5, snapStep = 2, S = Math.floor((m - 1) / snapStep) + 1;
+  const sx = new Float64Array(m), sy = new Float64Array(m), ln = new Float64Array(m), raw = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < m; k++) { sx[k] = sim.X[s + k][i]; sy[k] = sim.Y[s + k][i]; ln[k] = Math.round(sy[k] / lw); }
+    const vx = gradient(sx, m, 1), vy = gradient(sy, m, 1), ax = gradient(vx, m, 1), ay = gradient(vy, m, 1);
+    let mx = 0, my = 0, mvx = 0, mvy = 0, max = 0, may = 0; for (let k = 0; k < m; k++) { mx += sx[k]; my += sy[k]; mvx += vx[k]; mvy += vy[k]; max += ax[k]; may += ay[k]; }
+    const srt = Array.from(ln).sort((a, c) => a - c), med = (srt[(m - 1) >> 1] + srt[m >> 1]) / 2;
+    F.set([mx / m, my / m, mvx / m, mvy / m, max / m, may / m, Math.round(med)], i * 7);
+    raw[i * 3] = mx / m; raw[i * 3 + 1] = my / m; raw[i * 3 + 2] = Math.hypot(mvx / m, mvy / m);
+  }
+  for (let c = 0; c < 7; c++) { let mu = 0; for (let i = 0; i < n; i++) mu += F[i * 7 + c]; mu /= n;
+    let sd = 0; for (let i = 0; i < n; i++) sd += (F[i * 7 + c] - mu) ** 2; sd = Math.sqrt(sd / n); if (sd < 1e-9) sd = 1;
+    for (let i = 0; i < n; i++) F[i * 7 + c] = (F[i * 7 + c] - mu) / sd; }
+  const cnt = new Float32Array(n * n), snapXY = new Float32Array(S * n * 2), R2 = p.range * p.range;
+  for (let q = 0; q < S; q++) { const f = s + q * snapStep;
+    for (let i = 0; i < n; i++) { snapXY[(q * n + i) * 2] = sim.X[f][i]; snapXY[(q * n + i) * 2 + 1] = sim.Y[f][i]; }
+    for (let i = 0; i < n; i++) { const xi = sim.X[f][i], yi = sim.Y[f][i];
+      for (let j = i + 1; j < n; j++) { const dx = xi - sim.X[f][j], dy = yi - sim.Y[f][j]; if (dx * dx + dy * dy <= R2) { cnt[i * n + j]++; cnt[j * n + i]++; } } } }
+  const nbr = [], half = S * 0.5, adj = new Uint8Array(n * n);
+  for (let i = 0; i < n; i++) { const l = []; for (let j = 0; j < n; j++) if (cnt[i * n + j] >= half) { l.push(j); adj[i * n + j] = 1; } nbr.push(Int32Array.from(l)); }
+  return { n, F, cnt, S, nbr, raw, adj, snapXY, t_start: s, t_end: s + 60, snapT: Array.from({ length: S }, (_, q) => s + q * snapStep) };
+}
+
+// ---- k-means ----
+function sqd(E, d, i, C, c) { let s = 0; for (let k = 0; k < d; k++) { const t = E[i * d + k] - C[c * d + k]; s += t * t; } return s; }
+function lloyd(E, n, d, K, C) {
+  const lab = new Int32Array(n).fill(-1); let inertia = 0;
+  for (let it = 0; it < 100; it++) {
+    let changed = false; inertia = 0;
+    for (let i = 0; i < n; i++) { let bi = 0, bd = Infinity; for (let c = 0; c < K; c++) { const q = sqd(E, d, i, C, c); if (q < bd) { bd = q; bi = c; } }
+      if (lab[i] !== bi) { lab[i] = bi; changed = true; } inertia += bd; }
+    if (!changed) break;
+    const sum = new Float64Array(K * d), cn = new Int32Array(K);
+    for (let i = 0; i < n; i++) { cn[lab[i]]++; for (let k = 0; k < d; k++) sum[lab[i] * d + k] += E[i * d + k]; }
+    for (let c = 0; c < K; c++) {
+      if (cn[c] === 0) { let fi = 0, fd = -1; for (let i = 0; i < n; i++) { const q = sqd(E, d, i, C, lab[i]); if (q > fd) { fd = q; fi = i; } }
+        for (let k = 0; k < d; k++) C[c * d + k] = E[fi * d + k]; }
+      else for (let k = 0; k < d; k++) C[c * d + k] = sum[c * d + k] / cn[c]; }
+  }
+  return { lab, inertia, C };
+}
+function kmeans(E, n, d, K, nInit, rnd, init) {
+  let best = null;
+  for (let t = 0; t < nInit; t++) {
+    let C;
+    if (init) C = Float64Array.from(init);
+    else { C = new Float64Array(K * d); const first = Math.floor(rnd() * n); for (let k = 0; k < d; k++) C[k] = E[first * d + k];
+      const dist = new Float64Array(n).fill(Infinity);
+      for (let c = 1; c < K; c++) { let tot = 0;
+        for (let i = 0; i < n; i++) { dist[i] = Math.min(dist[i], sqd(E, d, i, C, c - 1)); tot += dist[i]; }
+        let u = rnd() * tot, pick = n - 1; for (let i = 0; i < n; i++) { u -= dist[i]; if (u <= 0) { pick = i; break; } }
+        for (let k = 0; k < d; k++) C[c * d + k] = E[pick * d + k]; } }
+    const res = lloyd(E, n, d, K, C); if (!best || res.inertia < best.inertia) best = res;
+  }
+  return best;
+}
+function standardise(E, n, d) { const o = new Float64Array(n * d);
+  for (let c = 0; c < d; c++) { let mu = 0; for (let i = 0; i < n; i++) mu += E[i * d + c]; mu /= n;
+    let sd = 0; for (let i = 0; i < n; i++) sd += (E[i * d + c] - mu) ** 2; sd = Math.sqrt(sd / n) || 1;
+    for (let i = 0; i < n; i++) o[i * d + c] = (E[i * d + c] - mu) / sd; } return o; }
+
+// ---- pretrained GraphSAGE / GAE forward passes ----
+const flat = a => Float64Array.from(a.flat ? a.flat() : a);
+const MOD = MODELS ? {
+  gnn: { W1: flat(MODELS.gnn.W1), b1: flat(MODELS.gnn.b1), W2: flat(MODELS.gnn.W2), b2: flat(MODELS.gnn.b2), h: MODELS.gnn.b1.length, o: MODELS.gnn.b2.length },
+  gae: { W1: flat(MODELS.gae.W1), W2: flat(MODELS.gae.W2), h: MODELS.gae.W1[0].length, o: MODELS.gae.W2[0].length } } : null;
+function affine(Z, n, k, W, m, b) { const o = new Float64Array(n * m);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { let s = b ? b[j] : 0; for (let q = 0; q < k; q++) s += Z[i * k + q] * W[q * m + j]; o[i * m + j] = s; } return o; }
+function meanAgg(Hm, n, d, nbr) { const Z = new Float64Array(n * 2 * d);
+  for (let i = 0; i < n; i++) { for (let k = 0; k < d; k++) Z[i * 2 * d + k] = Hm[i * d + k];
+    const nb = nbr[i]; if (nb.length) { for (const j of nb) for (let k = 0; k < d; k++) Z[i * 2 * d + d + k] += Hm[j * d + k];
+      for (let k = 0; k < d; k++) Z[i * 2 * d + d + k] /= nb.length; } } return Z; }
+function sageEmbed(win) {
+  const n = win.n, d = 7, g = MOD.gnn, Z1 = meanAgg(win.F, n, d, win.nbr), P1 = affine(Z1, n, 2 * d, g.W1, g.h, g.b1);
+  for (let i = 0; i < P1.length; i++) if (P1[i] < 0) P1[i] = 0;
+  const Z2 = meanAgg(P1, n, g.h, win.nbr), E = affine(Z2, n, 2 * g.h, g.W2, g.o, g.b2);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < g.o; k++) s += E[i * g.o + k] ** 2; s = Math.sqrt(s) + 1e-9; for (let k = 0; k < g.o; k++) E[i * g.o + k] /= s; }
+  return E;
+}
+function gcnAgg(Hm, n, d, nbr) { const deg = Float64Array.from(nbr, a => a.length + 1), Z = new Float64Array(n * d);
+  for (let i = 0; i < n; i++) { const wi = 1 / Math.sqrt(deg[i] * deg[i]); for (let k = 0; k < d; k++) Z[i * d + k] += wi * Hm[i * d + k];
+    for (const j of nbr[i]) { const w = 1 / Math.sqrt(deg[i] * deg[j]); for (let k = 0; k < d; k++) Z[i * d + k] += w * Hm[j * d + k]; } } return Z; }
+function gaeEmbed(win) {
+  const n = win.n, g = MOD.gae, U = gcnAgg(win.F, n, 7, win.nbr), Q = affine(U, n, 7, g.W1, g.h, null);
+  for (let i = 0; i < Q.length; i++) if (Q[i] < 0) Q[i] = 0;
+  return gcnAgg(affine(Q, n, g.h, g.W2, g.o, null), n, g.o, win.nbr);
+}
+// ---- spectral clustering (orthogonal iteration on the normalised affinity) ----
+function spectralLabels(win, K, rnd) {
+  const n = win.n, A = new Float64Array(n * n), deg = new Float64Array(n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) { const a = win.cnt[i * n + j] / win.S + 1e-4; A[i * n + j] = a; deg[i] += a; }
+  const S = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) S[i * n + j] = 0.5 * ((i === j ? 1 : 0) + A[i * n + j] / Math.sqrt(deg[i] * deg[j]));
+  let Q = new Float64Array(n * K); for (let i = 0; i < Q.length; i++) Q[i] = rnd() - 0.5;
+  for (let it = 0; it < 120; it++) {
+    const Y = new Float64Array(n * K);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const s = S[i * n + j]; if (s !== 0) for (let k = 0; k < K; k++) Y[i * K + k] += s * Q[j * K + k]; }
+    for (let k = 0; k < K; k++) { for (let q = 0; q < k; q++) { let dot = 0; for (let i = 0; i < n; i++) dot += Y[i * K + k] * Y[i * K + q]; for (let i = 0; i < n; i++) Y[i * K + k] -= dot * Y[i * K + q]; }
+      let nr = 0; for (let i = 0; i < n; i++) nr += Y[i * K + k] ** 2; nr = Math.sqrt(nr) || 1; for (let i = 0; i < n; i++) Y[i * K + k] /= nr; }
+    Q = Y;
+  }
+  const E = new Float64Array(n * K); for (let i = 0; i < n; i++) for (let k = 0; k < K; k++) E[i * K + k] = Q[i * K + k] / Math.sqrt(deg[i]);
+  return kmeans(E, n, K, K, 10, rnd).lab;
+}
+
+// ---- tracking + metrics (same definitions as src/metrics.py) ----
+function hungarian(cost) {
+  const n = cost.length, INF = 1e9, u = new Array(n + 1).fill(0), v = new Array(n + 1).fill(0), p = new Array(n + 1).fill(0), way = new Array(n + 1).fill(0);
+  for (let i = 1; i <= n; i++) { p[0] = i; let j0 = 0; const minv = new Array(n + 1).fill(INF), used = new Array(n + 1).fill(false);
+    do { used[j0] = true; const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= n; j++) if (!used[j]) { const cur = cost[i0 - 1][j - 1] - u[i0] - v[j]; if (cur < minv[j]) { minv[j] = cur; way[j] = j0; } if (minv[j] < delta) { delta = minv[j]; j1 = j; } }
+      for (let j = 0; j <= n; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+      j0 = j1; } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0); }
+  const ans = new Array(n); for (let j = 1; j <= n; j++) ans[p[j] - 1] = j - 1; return ans;
+}
+function connected(members, win, q, rng) {
+  if (members.length < 2) return members.length === 1;
+  const par = members.map((_, i) => i), find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; }, R2 = rng * rng, n = win.n;
+  let comps = members.length;
+  for (let a = 0; a < members.length; a++) { const i = members[a], xi = win.snapXY[(q * n + i) * 2], yi = win.snapXY[(q * n + i) * 2 + 1];
+    for (let b = a + 1; b < members.length; b++) { const j = members[b], dx = xi - win.snapXY[(q * n + j) * 2], dy = yi - win.snapXY[(q * n + j) * 2 + 1];
+      if (dx * dx + dy * dy <= R2) { const ra = find(a), rb = find(b); if (ra !== rb) { par[ra] = rb; comps--; } } } }
+  return comps === 1;
+}
+function analyse(wins, labels, p) {
+  const K = p.K, W = wins.length, minSz = 3, chainOf = [], chains = [], leave = [];
+  const memb = w => { const m = Array.from({ length: K }, () => []); labels[w].forEach((l, i) => m[l].push(i)); return m; };
+  for (let w = 0; w < W; w++) {
+    const mem = memb(w), valid = new Set(); mem.forEach((m, c) => { if (m.length >= minSz) valid.add(c); }); const cur = new Map();
+    if (w === 0) valid.forEach(c => { chains.push([[w, c]]); cur.set(c, chains.length - 1); });
+    else {
+      const pm = memb(w - 1), J = Array.from({ length: K }, () => new Array(K).fill(0));
+      for (let a = 0; a < K; a++) { if (!chainOf[w - 1].has(a)) continue;
+        const sa = new Set(pm[a]); for (let b = 0; b < K; b++) { if (!valid.has(b)) continue; let inter = 0; for (const i of mem[b]) if (sa.has(i)) inter++;
+          const uni = sa.size + mem[b].length - inter; J[a][b] = uni ? inter / uni : 0; } }
+      const asg = hungarian(J.map(r => r.map(x => -x)));
+      for (let a = 0; a < K; a++) { const b = asg[a]; if (J[a][b] >= 0.3 && chainOf[w - 1].has(a) && valid.has(b)) { const cid = chainOf[w - 1].get(a); chains[cid].push([w, b]); cur.set(b, cid); } }
+      valid.forEach(b => { if (!cur.has(b)) { chains.push([[w, b]]); cur.set(b, chains.length - 1); } });
+      let stay = 0; const n = wins[w].n;
+      for (let i = 0; i < n; i++) { const a = labels[w - 1][i], b = labels[w][i]; if (chainOf[w - 1].has(a) && cur.has(b) && chainOf[w - 1].get(a) === cur.get(b)) stay++; }
+      leave.push(100 * (1 - stay / n));
+    }
+    chainOf.push(cur);
+  }
+  const own = wins.map(w => w.hi - w.lo), cache = new Map(), connSec = (w, c) => { const key = w * 64 + c; if (cache.has(key)) return cache.get(key);
+    const win = wins[w], mem = []; labels[w].forEach((l, i) => { if (l === c) mem.push(i); }); const sel = []; win.snapT.forEach((t, q) => { if (t >= win.lo && t < win.hi) sel.push(q); });
+    let v = 0; if (sel.length) { let ok = 0; for (const q of sel) if (connected(mem, win, q, p.range)) ok++; v = ok / sel.length * own[w]; } cache.set(key, v); return v; };
+  let sumLife = 0, sumConn = 0; for (const ch of chains) { for (const [w, c] of ch) { sumLife += own[w]; sumConn += connSec(w, c); } }
+  const mean = leave.reduce((a, b) => a + b, 0) / leave.length;
+  return { summary: { stability_score: 1 - mean / 100, vehicles_leaving_pct_mean: mean, connectivity_duration_s: sumConn / chains.length,
+                      avg_cluster_lifetime_s: sumLife / chains.length, connected_ratio: sumConn / Math.max(sumLife, 1e-9) },
+           leave, chainIds: labels.map((lab, w) => Array.from(lab, l => (chainOf[w].has(l) ? chainOf[w].get(l) : -1))) };
+}
+
+// ---- cluster-head selection (same rules as src/cluster_head.py) ----
+const CHW = { p: 0.35, r: 0.15, c: 0.25, s: 0.25 }, CH_MARGIN = 0.15, CH_MINREACH = 0.3, CH_STRATS = ["Random", "Lowest-ID", "Weighted", "Proposed"];
+function chScore(win, mem) {
+  const n = win.n, S = win.S, k = mem.length, denom = Math.max(k - 1, 1); let cx = 0, cy = 0, ms = 0;
+  for (const i of mem) { cx += win.raw[i * 3]; cy += win.raw[i * 3 + 1]; ms += win.raw[i * 3 + 2]; } cx /= k; cy /= k; ms /= k;
+  const d = [], dv = []; let dmax = 0, vmax = 0;
+  for (const i of mem) { const a = Math.hypot(win.raw[i * 3] - cx, win.raw[i * 3 + 1] - cy), b = Math.abs(win.raw[i * 3 + 2] - ms); d.push(a); dv.push(b); if (a > dmax) dmax = a; if (b > vmax) vmax = b; }
+  const score = [], reach = [];
+  mem.forEach((i, a) => { let p = 0, r = 0; for (const j of mem) { if (j === i) continue; p += win.cnt[i * n + j] / S; r += win.adj[i * n + j]; } p /= denom; r /= denom; reach.push(r);
+    score.push(CHW.p * p + CHW.r * r + CHW.c * (1 - d[a] / (dmax + 1e-9)) + CHW.s * (1 - dv[a] / (vmax + 1e-9))); });
+  return { score, reach };
+}
+function selectCH(wins, chain, strategy, rnd) {
+  const out = []; let prev = {};
+  for (let w = 0; w < wins.length; w++) {
+    const win = wins[w], ids = chain[w], cur = {}, groups = new Map();
+    ids.forEach((c, i) => { if (c >= 0) { if (!groups.has(c)) groups.set(c, []); groups.get(c).push(i); } });
+    for (const [cid, mem] of groups) { if (mem.length < 2) continue; let choice;
+      if (strategy === "Random") choice = mem[Math.floor(rnd() * mem.length)];
+      else if (strategy === "Lowest-ID") choice = mem[0];
+      else { const { score, reach } = chScore(win, mem); let b = 0; for (let a = 1; a < mem.length; a++) if (score[a] > score[b]) b = a; let ch = b;
+        if (strategy === "Proposed" && prev[cid] !== undefined) { const j = mem.indexOf(prev[cid]);
+          if (j >= 0 && reach[j] >= CH_MINREACH && score[j] + CH_MARGIN >= score[b]) ch = j; }
+        choice = mem[ch]; }
+      cur[cid] = choice; }
+    out.push(cur); prev = cur;
+  }
+  return out;
+}
+function chMetrics(wins, chain, chs) {
+  const W = wins.length, own = wins.map(w => w.hi - w.lo), seq = new Map();
+  for (let w = 0; w < W; w++) for (const cid in chs[w]) { if (!seq.has(cid)) seq.set(cid, []); seq.get(cid).push([w, chs[w][cid]]); }
+  let changes = 0, trans = 0; const runs = [];
+  for (const lst of seq.values()) { let run = own[lst[0][0]];
+    for (let k = 1; k < lst.length; k++) { const [w0, c0] = lst[k - 1], [w1, c1] = lst[k];
+      if (w1 === w0 + 1) { trans++; if (c1 !== c0) { changes++; runs.push(run); run = own[w1]; } else run += own[w1]; } else { runs.push(run); run = own[w1]; } }
+    runs.push(run); }
+  const cov = [], rch = [];
+  for (let w = 0; w < W; w++) { const win = wins[w], n = win.n;
+    for (const cid in chs[w]) { const ch = chs[w][cid], mem = []; chain[w].forEach((c, i) => { if (c === +cid) mem.push(i); });
+      const others = mem.filter(i => i !== ch); if (!others.length) continue;
+      let s = 0; for (const o of others) s += win.adj[ch * n + o]; cov.push(s / others.length);
+      const par = new Map(mem.map(i => [i, i])), find = x => { while (par.get(x) !== x) { par.set(x, par.get(par.get(x))); x = par.get(x); } return x; };
+      for (let a = 0; a < mem.length; a++) for (let b = a + 1; b < mem.length; b++) if (win.adj[mem[a] * n + mem[b]]) { const ra = find(mem[a]), rb = find(mem[b]); if (ra !== rb) par.set(ra, rb); }
+      const rc = find(ch); rch.push(others.filter(o => find(o) === rc).length / others.length); } }
+  const msgs = [];
+  for (let w = 1; w < W; w++) { let sw = 0; for (let i = 0; i < wins[w].n; i++) if (chain[w - 1][i] !== chain[w][i]) sw++;
+    let ann = 0; for (const cid in chs[w]) if (cid in chs[w - 1] && chs[w - 1][cid] !== chs[w][cid]) ann += chain[w].filter(c => c === +cid).length; msgs.push(sw + ann); }
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  return { ch_change_rate_pct: 100 * changes / Math.max(trans, 1), ch_tenure_s: mean(runs), ch_coverage_pct: 100 * mean(cov), ch_reach_pct: 100 * mean(rch), control_msgs_per_window: mean(msgs) };
+}
+
+async function runLive() {
+  const p = { n: +$("n_n").value, vMean: +$("n_v").value / 3.6, spread: +$("n_s").value / 3.6, lanes: +$("n_l").value, K: +$("n_k").value,
+              range: +$("n_r").value, duration: +$("dur").value, seed: +$("seed").value | 0 };
+  const status = m => { $("status").textContent = m; };
+  if (!MOD) { status("This dashboard file has no GNN weights - re-export it with export_dashboard.py."); return; }
+  if (!(p.n >= 20 && p.n <= 400)) { status("Vehicles must be between 20 and 400."); return; }
+  if (p.n < p.K * 3) { status("Need at least " + p.K * 3 + " vehicles for " + p.K + " clusters."); return; }
+  $("run").disabled = true; playing = false; $("play").innerHTML = "&#9654; Play"; $("play").classList.remove("on");
+  try {
+    status("Simulating " + p.n + " vehicles ..."); await tick();
+    const sim = simulate(p), starts = []; for (let s = 60; s + 60 <= p.duration; s += 30) starts.push(s);
+    if (starts.length < 3) { status("Duration too short."); return; }
+    const wins = [], labels = {}; METHODS.forEach(m => labels[m] = []);
+    for (let k = 0; k < starts.length; k++) {
+      status("Clustering window " + (k + 1) + " / " + starts.length + " ..."); await tick();
+      const win = makeWindow(sim, starts[k], p), rnd = mulberry(p.seed * 1000 + k), n = win.n, c = starts[k] + 30;
+      win.lo = k === 0 ? starts[k] : c - 15; win.hi = k === starts.length - 1 ? starts[k] + 60 + 1e-9 : c + 15; wins.push(win);
+      labels.KMEANS.push(Array.from(kmeans(win.F, n, 7, p.K, 10, rnd).lab));
+      labels.SPECTRAL.push(Array.from(spectralLabels(win, p.K, rnd)));
+      labels.GAE.push(Array.from(kmeans(standardise(gaeEmbed(win), n, MOD.gae.o), n, MOD.gae.o, p.K, 10, rnd).lab));
+      const E = sageEmbed(win), o = MOD.gnn.o; labels.GNN.push(Array.from(kmeans(E, n, o, p.K, 20, rnd).lab));
+      let lt;
+      if (k === 0) lt = kmeans(E, n, o, p.K, 20, rnd).lab;
+      else { const prev = labels["GNN-T"][k - 1], init = new Float64Array(p.K * o), cn = new Int32Array(p.K);   // same vehicles in both windows
+        for (let i = 0; i < n; i++) { cn[prev[i]]++; for (let q = 0; q < o; q++) init[prev[i] * o + q] += E[i * o + q]; }
+        const fb = kmeans(E, n, o, p.K, 1, rnd).C;
+        for (let c2 = 0; c2 < p.K; c2++) for (let q = 0; q < o; q++) init[c2 * o + q] = cn[c2] >= 3 ? init[c2 * o + q] / cn[c2] : fb[c2 * o + q];
+        lt = kmeans(E, n, o, p.K, 1, rnd, init).lab; }
+      labels["GNN-T"].push(Array.from(lt));
+    }
+    status("Computing stability metrics ..."); await tick();
+    const res = {}; METHODS.forEach(m => res[m] = analyse(wins, labels[m], p));
+    status("Selecting cluster heads ..."); await tick();
+    const chain = {}, chm = {}, chProp = {}; METHODS.forEach(m => { chain[m] = res[m].chainIds; chm[m] = {};
+      CH_STRATS.forEach(st => { const chs = selectCH(wins, chain[m], st, mulberry(p.seed + 77)); chm[m][st] = chMetrics(wins, chain[m], chs); if (st === "Proposed") chProp[m] = chs; }); });
+    const f0 = starts[0], f1 = starts[starts.length - 1] + 60;
+    const nd = { meta: { dt: 1, t0: f0, methods: METHODS, range: p.range, K: p.K, source: "custom simulation (" + p.n + " veh, " + Math.round(p.vMean * 3.6) + " km/h)",
+                         n_vehicles: p.n, n_windows: wins.length },
+      X: sim.X.slice(f0, f1 + 1), Y: sim.Y.slice(f0, f1 + 1),
+      windows: wins.map((w, k) => ({ lo: w.lo, hi: w.hi, veh: Array.from({ length: w.n }, (_, i) => i),
+                                      chain: Object.fromEntries(METHODS.map(m => [m, res[m].chainIds[k]])),
+                                      ch: Object.fromEntries(METHODS.map(m => [m, chProp[m][k]])) })), chmetrics: chm,
+      summary: Object.fromEntries(METHODS.map(m => [m, res[m].summary])), leave: Object.fromEntries(METHODS.map(m => [m, res[m].leave])) };
+    setData(nd); playing = true; $("play").innerHTML = "&#10074;&#10074; Pause"; $("play").classList.add("on");
+    status("Done: " + p.n + " vehicles at about " + Math.round(p.vMean * 3.6) + " km/h, " + wins.length + " windows.");
+  } catch (e) { status("Error: " + e.message); console.error(e); }
+  finally { $("run").disabled = false; }
+}
+
+// ======================================================================================
+//  Controls
+// ======================================================================================
+[["r_n", "n_n"], ["r_v", "n_v"], ["r_s", "n_s"], ["r_l", "n_l"], ["r_k", "n_k"], ["r_r", "n_r"]].forEach(([a, b]) => {
+  $(a).oninput = () => { $(b).value = $(a).value; }; $(b).oninput = () => { $(a).value = $(b).value; }; });
+$("src_proj").onclick = () => { $("src_proj").classList.add("sel"); $("src_live").classList.remove("sel"); $("livebox").style.display = "none"; setData(ORIG); };
+$("src_live").onclick = () => { $("src_live").classList.add("sel"); $("src_proj").classList.remove("sel"); $("livebox").style.display = "block"; };
+$("run").onclick = runLive;
+$("slider").oninput = e => { T = t0 + (+e.target.value) * dt; dirty = true; };
+$("play").onclick = () => { playing = !playing; $("play").innerHTML = playing ? "&#10074;&#10074; Pause" : "&#9654; Play"; $("play").classList.toggle("on", playing); };
+$("restart").onclick = () => { T = t0; dirty = true; };
+$("o_follow").onchange = e => { follow = e.target.checked; dirty = true; };
+$("o_hull").onchange = e => { showHull = e.target.checked; dirty = true; };
+$("o_links").onchange = e => { showLinks = e.target.checked; dirty = true; };
+$("o_ring").onchange = e => { showRing = e.target.checked; dirty = true; };
+$("o_ch").onchange = e => { showCH = e.target.checked; dirty = true; };
+document.addEventListener("keydown", e => { if (e.code === "Space" && !["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName)) { e.preventDefault(); $("play").click(); } });
+
+async function loadRoute() {
+  placement = $("pmode").value;
+  const sLat = +$("s_lat").value, sLon = +$("s_lon").value, eLat = +$("e_lat").value, eLon = +$("e_lon").value;
+  if (placement === "direct") { $("rstat").textContent = "Direct mode: local metres are placed around the start point."; $("banner").textContent = "Direct placement (no road snapping)"; map.setView([sLat, sLon], 15); dirty = true; return; }
+  $("banner").textContent = "Looking up the road ..."; let pts = null;
+  try {
+    const url = "https://router.project-osrm.org/route/v1/driving/" + sLon + "," + sLat + ";" + eLon + "," + eLat + "?overview=full&geometries=geojson";
+    const j = await (await fetch(url)).json();
+    if (j.routes && j.routes[0]) { pts = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]); routeHow = "real road geometry from OSRM"; }
+  } catch (e) { /* offline or blocked */ }
+  if (!pts) { pts = [[sLat, sLon], [eLat, eLon]]; routeHow = "straight line (road lookup failed - cars will not follow a real road)"; }
+  buildRoute(pts); $("banner").textContent = "Road: " + routeHow; dirty = true;
+}
+$("apply").onclick = loadRoute; $("pmode").onchange = loadRoute;
+
+function frame(ts) {
+  if (lastTs === null) lastTs = ts; const dtr = Math.min(0.1, (ts - lastTs) / 1000); lastTs = ts;
+  if (playing) { T += dtr * (+$("speed").value); if (T >= T_END) T = t0; dirty = true; }
+  if (dirty) {
+    dirty = false; computePositions();
+    if (follow && nPres) { let la = 0, lo = 0; for (let i = 0; i < nV; i++) if (PRES[i]) { la += LAT[i]; lo += LON[i]; }
+      map.setView([la / nPres, lo / nPres], map.getZoom(), { animate: false }); dirty = false; }
+    const f = Math.max(0, Math.min(nF - 1, Math.floor((T - t0) / dt)));
+    computeStats(getAssign(method, winOf[f])); draw(); updatePanel();
+  }
+  requestAnimationFrame(frame);
+}
+method = METHODS.indexOf("GNN-T") >= 0 ? "GNN-T" : METHODS[METHODS.length - 1];
+setData(ORIG);
+buildRoute([[+$("s_lat").value, +$("s_lon").value], [+$("e_lat").value, +$("e_lon").value]]); routeHow = "placeholder line";
+loadRoute();
+window.__dash = { get T() { return T; }, stats: () => stats, method: () => method, selectMethod, runLive, map, summary: () => D.summary, chmetrics: () => D.chmetrics, nV: () => nV, nW: () => D.windows.length };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

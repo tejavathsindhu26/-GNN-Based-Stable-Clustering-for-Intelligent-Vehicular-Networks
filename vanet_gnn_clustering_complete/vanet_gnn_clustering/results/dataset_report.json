@@ -1,0 +1,25 @@
+{
+  "records_in": 144145,
+  "removed_nan": 0,
+  "removed_duplicates": 0,
+  "removed_speed_outliers": 0,
+  "removed_short_trajectories": 0,
+  "records_out": 144145,
+  "unique_vehicles": 150,
+  "time_min_s": 0.0,
+  "time_max_s": 960.0,
+  "x_range_m": [
+    13.74,
+    33152.329999999994
+  ],
+  "y_range_m": [
+    0.0,
+    7.0
+  ],
+  "mean_speed_mps": 25.13052959049701,
+  "max_speed_mps": 32.81999999999971,
+  "windows_checked": 31,
+  "windows_with_too_few_vehicles": 0,
+  "passed": true,
+  "source": "mobility_synthetic.tcl"
+}

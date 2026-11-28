@@ -1,0 +1,6 @@
+,stability_score,vehicles_leaving_pct_mean,connectivity_duration_s,connected_ratio,avg_cluster_lifetime_s,silhouette,clusters_per_window_mean,clusters_per_window_std,cluster_size_median,cluster_size_iqr,n_tracked_clusters,max_cluster_lifetime_s,vehicles_leaving_pct_median
+KMEANS,0.976,2.4048,66.4286,0.0861,771.4286,0.5275,6.0,0.0,23.0,26.0,7.0,900.0,0.0
+SPECTRAL,0.9643,3.5714,489.4444,0.8157,600.0,0.0502,6.0,0.0,23.0,23.0,9.0,900.0,0.6667
+GAE,0.7606,23.9384,144.4444,0.5205,277.5,0.0868,5.5517,0.4973,22.0,19.0,18.0,900.0,23.6667
+GNN,0.9235,7.6461,445.0,0.6593,675.0,0.0837,6.0,0.0,23.5,8.75,8.0,900.0,3.3333
+GNN-T,0.9716,2.8366,637.5,0.7083,900.0,0.0854,6.0,0.0,23.0,10.75,6.0,900.0,2.0
