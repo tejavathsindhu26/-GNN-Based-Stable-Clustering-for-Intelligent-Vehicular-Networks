@@ -1,0 +1,2 @@
+# -GNN-Based-Stable-Clustering-for-Intelligent-Vehicular-Networks
+Graph Neural Network (GNN) framework for stable, long-duration vehicle clustering in dynamic Intelligent Vehicular Networks (IVNs / VANETs). Leverages spatial-temporal node embeddings (GCN, GAT, GraphSAGE) to maximize cluster lifetime, reduce communication overhead, and outperform traditional baselines like K-Means and Spectral Clustering.
